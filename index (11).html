@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Controle Delivery</title>
+    <style>
+        :root { --verde: #27ae60; --azul: #2980b9; --vermelho: #c0392b; --cinza: #f4f7f6; }
+        body { font-family: sans-serif; background: var(--cinza); margin: 0; padding: 10px; }
+        .caixa { max-width: 500px; margin: auto; background: white; padding: 20px; border-radius: 15px; box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+        h2 { text-align: center; color: #333; margin-top: 0; text-transform: uppercase; }
+        .campo { margin-bottom: 12px; }
+        label { display: block; font-weight: bold; font-size: 14px; color: #666; margin-bottom: 4px; }
+        input { width: 100%; padding: 12px; border: 1px solid #ccc; border-radius: 8px; font-size: 16px; box-sizing: border-box; }
+        .resumo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 20px 0; }
+        .card { background: #eee; padding: 10px; border-radius: 8px; text-align: center; border-bottom: 3px solid var(--azul); }
+        .card small { font-size: 10px; color: #777; display: block; }
+        .card b { font-size: 16px; color: #222; }
+        #btnSalvar { width: 100%; padding: 15px; background: var(--verde); color: white; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; }
+        .historico { margin-top: 25px; border-top: 1px solid #ddd; padding-top: 15px; overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 11px; min-width: 500px; }
+        th { text-align: left; background: #f9f9f9; padding: 8px; border-bottom: 2px solid #ddd; }
+        td { padding: 10px 8px; border-bottom: 1px solid #eee; white-space: nowrap; }
+        .total-final { background: #333; color: white; padding: 15px; border-radius: 8px; margin-top: 15px; text-align: center; }
+        .total-final span { color: var(--verde); font-size: 24px; font-weight: bold; display: block; }
+        .btn-edit { background: var(--azul); color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+        .btn-lixo { background: var(--vermelho); color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div class="caixa">
+    <h2>Controle Delivery</h2>
+
+    <div class="campo">
+        <label>Data de Trabalho</label>
+        <input type="date" id="data" onchange="rodarCalculo()">
+    </div>
+
+    <div class="campo"><label>Uber</label><input type="number" id="uber" oninput="rodarCalculo()" step="0.01" placeholder="0.00"></div>
+    <div class="campo"><label>iFood</label><input type="number" id="ifood" oninput="rodarCalculo()" step="0.01" placeholder="0.00"></div>
+    <div class="campo"><label>99</label><input type="number" id="99" oninput="rodarCalculo()" step="0.01" placeholder="0.00"></div>
+    <div class="campo"><label>Keeta</label><input type="number" id="keeta" oninput="rodarCalculo()" step="0.01" placeholder="0.00"></div>
+    <div class="campo"><label>Girus</label><input type="number" id="girus" oninput="rodarCalculo()" step="0.01" placeholder="0.00"></div>
+
+    <div class="resumo">
+        <div class="card"><small>TOTAL HOJE</small><b id="txtTotalHoje">R$ 0,00</b></div>
+        <div class="card"><small>META</small><b id="txtMeta">R$ 0,00</b></div>
+    </div>
+
+    <button id="btnSalvar" onclick="salvar()">SALVAR AGORA</button>
+
+    <div class="historico">
+        <b>Histórico Detalhado (Recentes Primeiro):</b>
+        <table id="lista">
+            <thead>
+                <tr>
+                    <th>Data</th>
+                    <th>Uber</th>
+                    <th>iFood</th>
+                    <th>99</th>
+                    <th>Keeta</th>
+                    <th>Girus</th>
+                    <th>Total</th>
+                    <th>Ações</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+
+        <div class="total-final">
+            ACUMULADO CONSOLIDADO
+            <span id="txtAcumulado">R$ 0,00</span>
+        </div>
+    </div>
+</div>
+
+<script>
+    // LISTA DE TODAS AS MEMÓRIAS POSSÍVEIS QUE JÁ USAMOS
+    const chavesAntigas = [
+        'financeiro_delivery_final',
+        'financeiro_delivery_v7',
+        'financeiro_delivery_v6',
+        'financeiro_delivery_v5',
+        'financeiro_v4',
+        'financeiro_v3',
+        'keeta_data'
+    ];
+
+    let db = [];
+
+    function sincronizarMemoria() {
+        let consolidado = [];
+        let datasVistas = new Set();
+
+        chavesAntigas.forEach(chave => {
+            let dados = localStorage.getItem(chave);
+            if (dados) {
+                try {
+                    let lista = JSON.parse(dados);
+                    if (Array.isArray(lista)) {
+                        lista.forEach(item => {
+                            let id = item.dataID || item.dataRaw;
+                            if (id && !datasVistas.has(id)) {
+                                datasVistas.add(id);
+                                consolidado.push({
+                                    dataID: id,
+                                    dataBR: item.dataBR || new Date(id + 'T00:00:00').toLocaleDateString('pt-BR'),
+                                    total: parseFloat(item.total) || 0,
+                                    apps: item.apps || [0,0,0,0,0]
+                                });
+                            }
+                        });
+                    }
+                } catch(e) {}
+            }
+        });
+        
+        db = consolidado;
+        // Salva na chave principal para unificar daqui para frente
+        localStorage.setItem('financeiro_delivery_final', JSON.stringify(db));
+    }
+
+    let editandoId = null;
+    document.getElementById('data').valueAsDate = new Date();
+
+    function rodarCalculo() {
+        let v1 = parseFloat(document.getElementById('uber').value) || 0;
+        let v2 = parseFloat(document.getElementById('ifood').value) || 0;
+        let v3 = parseFloat(document.getElementById('99').value) || 0;
+        let v4 = parseFloat(document.getElementById('keeta').value) || 0;
+        let v5 = parseFloat(document.getElementById('girus').value) || 0;
+        
+        let soma = v1 + v2 + v3 + v4 + v5;
+        document.getElementById('txtTotalHoje').innerText = "R$ " + soma.toLocaleString('pt-BR', {minimumFractionDigits: 2});
+
+        let dt = document.getElementById('data').value;
+        if(dt) {
+            let dia = new Date(dt + 'T00:00:00').getDay();
+            let meta = (dia >= 1 && dia <= 5) ? 100 : (dia === 6 ? 50 : 0);
+            document.getElementById('txtMeta').innerText = "R$ " + meta.toLocaleString('pt-BR', {minimumFractionDigits: 2});
+        }
+        return { soma, v1, v2, v3, v4, v5, dt };
+    }
+
+    function salvar() {
+        let info = rodarCalculo();
+        if(info.soma <= 0 && editandoId === null) { alert("Insira um valor!"); return; }
+
+        if(editandoId !== null) {
+            db[editandoId] = {
+                dataID: info.dt,
+                dataBR: new Date(info.dt + 'T00:00:00').toLocaleDateString('pt-BR'),
+                total: info.soma,
+                apps: [info.v1, info.v2, info.v3, info.v4, info.v5]
+            };
+            editandoId = null;
+            document.getElementById('btnSalvar').innerText = "SALVAR AGORA";
+            document.getElementById('btnSalvar').style.background = "var(--verde)";
+        } else {
+            let existe = db.findIndex(item => item.dataID === info.dt);
+            if (existe !== -1) {
+                db[existe].apps[0] += info.v1;
+                db[existe].apps[1] += info.v2;
+                db[existe].apps[2] += info.v3;
+                db[existe].apps[3] += info.v4;
+                db[existe].apps[4] += info.v5;
+                db[existe].total = db[existe].apps.reduce((a, b) => a + b, 0);
+            } else {
+                db.push({
+                    dataID: info.dt,
+                    dataBR: new Date(info.dt + 'T00:00:00').toLocaleDateString('pt-BR'),
+                    total: info.soma,
+                    apps: [info.v1, info.v2, info.v3, info.v4, info.v5]
+                });
+            }
+        }
+
+        localStorage.setItem('financeiro_delivery_final', JSON.stringify(db));
+        ['uber','ifood','99','keeta','girus'].forEach(id => document.getElementById(id).value = '');
+        rodarCalculo();
+        atualizarTabela();
+    }
+
+    function atualizarTabela() {
+        let corpo = document.querySelector('#lista tbody');
+        corpo.innerHTML = "";
+        let somaGeral = 0;
+
+        db.sort((a, b) => new Date(b.dataID) - new Date(a.dataID));
+
+        db.forEach((item, index) => {
+            somaGeral += item.total;
+            let tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${item.dataBR}</td>
+                <td>${item.apps[0].toFixed(2)}</td>
+                <td>${item.apps[1].toFixed(2)}</td>
+                <td>${item.apps[2].toFixed(2)}</td>
+                <td>${item.apps[3].toFixed(2)}</td>
+                <td>${item.apps[4].toFixed(2)}</td>
+                <td style="font-weight:bold">R$ ${item.total.toLocaleString('pt-BR', {minimumFractionDigits: 2})}</td>
+                <td>
+                    <button class="btn-edit" onclick="editar(${index})">✎</button>
+                    <button class="btn-lixo" onclick="remover(${index})">✖</button>
+                </td>
+            `;
+            corpo.appendChild(tr);
+        });
+
+        document.getElementById('txtAcumulado').innerText = "R$ " + somaGeral.toLocaleString('pt-BR', {minimumFractionDigits: 2});
+    }
+
+    function editar(i) {
+        let item = db[i];
+        document.getElementById('data').value = item.dataID;
+        document.getElementById('uber').value = item.apps[0];
+        document.getElementById('ifood').value = item.apps[1];
+        document.getElementById('99').value = item.apps[2];
+        document.getElementById('keeta').value = item.apps[3];
+        document.getElementById('girus').value = item.apps[4];
+        editandoId = i;
+        document.getElementById('btnSalvar').innerText = "ATUALIZAR LINHA";
+        document.getElementById('btnSalvar').style.background = "var(--azul)";
+        window.scrollTo(0,0);
+        rodarCalculo();
+    }
+
+    function remover(i) {
+        if(confirm("Excluir este registro?")) {
+            db.splice(i, 1);
+            localStorage.setItem('financeiro_delivery_final', JSON.stringify(db));
+            atualizarTabela();
+        }
+    }
+
+    // Inicialização
+    sincronizarMemoria();
+    atualizarTabela();
+    rodarCalculo();
+</script>
+</body>
+</html>
